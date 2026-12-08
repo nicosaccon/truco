@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e4a31">
+<title>Truco</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:#0e4a31;color:#f3ead2;font:16px/1.3 Georgia,"Times New Roman",serif;display:flex;justify-content:center}
+#app{width:100%;max-width:480px;min-height:100%;display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px));gap:8px}
+h1{font-size:2.4rem;margin:.4em 0 0;letter-spacing:.02em}
+.box{margin:auto 0;text-align:center;display:flex;flex-direction:column;gap:10px}
+input{font:inherit;font-size:1.4rem;text-align:center;padding:10px;border-radius:8px;border:2px solid #c9a24a;background:#f3ead2;color:#222;text-transform:lowercase}
+button{font:inherit;font-weight:bold;padding:10px 14px;border-radius:8px;border:2px solid #c9a24a;background:#14613f;color:#f3ead2}
+button:active{background:#c9a24a;color:#222}
+button.y{background:#c9a24a;color:#1b1b1b}
+button.n{background:#6b1f1f;border-color:#b55}
+.top{display:flex;justify-content:space-between;align-items:baseline;font-size:1.15rem}
+.top small{opacity:.75}
+.opp,.hand{display:flex;justify-content:center;gap:8px;min-height:96px}
+.mesa{flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;background:#0a3a26;border-radius:12px;padding:8px}
+.row{display:flex;justify-content:center;gap:28px}
+.c{width:64px;height:94px;border-radius:8px;background:#f6efdb;color:#222;border:2px solid #222;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:bold}
+.c b{font-size:1.7rem;line-height:1}.c span{font-size:1.5rem}
+.c.espada{border-color:#2c5fa8;color:#2c5fa8}.c.basto{border-color:#2f7a3a;color:#2f7a3a}
+.c.oro{border-color:#b5870d;color:#b5870d}.c.copa{border-color:#b02a2a;color:#b02a2a}
+.c.e{background:transparent;border:2px dashed #ffffff30}
+.c.back{background:repeating-linear-gradient(45deg,#7a1f1f,#7a1f1f 6px,#5c1515 6px,#5c1515 12px);border-color:#f3ead2}
+.hand .c.ok{box-shadow:0 0 0 3px #c9a24a;transform:translateY(-6px)}
+.log{font-size:.95rem;min-height:4.2em;opacity:.9}
+.st{text-align:center;font-weight:bold;min-height:1.4em}
+.btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:46px}
+</style></head><body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const SU={espada:'🗡️',basto:'🪵',oro:'🪙',copa:'🍷'},LB=['Truco','Retruco','Vale cuatro'],EN={envido:'Envido',real:'Real envido',falta:'Falta envido'};
+const app=document.getElementById('app');
+let peer,conn,S,role,code;
+
+/* ---------- reglas ---------- */
+function pw(c){const{n,s}=c;if(n==1&&s=='espada')return 14;if(n==1&&s=='basto')return 13;if(n==7&&s=='espada')return 12;if(n==7&&s=='oro')return 11;if(n==3)return 10;if(n==2)return 9;if(n==1)return 8;if(n==12)return 7;if(n==11)return 6;if(n==10)return 5;if(n==7)return 4;return n-3}
+const ev1=c=>c.n<10?c.n:0;
+function ev(h){let b=0;h.forEach(c=>b=Math.max(b,ev1(c)));for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)if(h[i].s==h[j].s)b=Math.max(b,20+ev1(h[i])+ev1(h[j]));return b}
+const EP=c=>c=='envido'?2:c=='real'?3:30-Math.max(S.scores[0],S.scores[1]);
+function hw(w,mano){const c=[0,0];w.forEach(x=>x>=0&&c[x]++);if(c[0]>=2)return 0;if(c[1]>=2)return 1;
+ if(w.length==2){if(w[0]<0&&w[1]>=0)return w[1];if(w[0]>=0&&w[1]<0)return w[0]}
+ if(w.length==3){if(c[0]!=c[1])return c[0]>c[1]?0:1;return w[0]>=0?w[0]:mano}return -1}
+
+/* ---------- estado (solo el anfitrión) ---------- */
+function deal(){const d=[];Object.keys(SU).forEach(s=>[1,2,3,4,5,6,7,10,11,12].forEach(n=>d.push({n,s})));
+ for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
+ S.hands=[d.slice(0,3),d.slice(3,6)];S.orig=S.hands.map(h=>h.slice());S.table=[];S.rw=[];S.truco=0;S.trucoBy=-1;S.pend=null;S.envidoOpen=true;S.turn=S.mano;S.wait=false}
+function newGame(){S={scores:[0,0],mano:0,log:[],over:false,win:-1};deal();push()}
+const say=(w,t,e)=>{S.log.push({w,t,e});S.log=S.log.slice(-4)};
+function award(p,n,why){S.scores[p]+=n;say(p,`+${n} ${why}`);if(S.scores[p]>=30){S.over=true;S.win=p}}
+function endHand(w,n,why){award(w,n,why);if(!S.over){S.wait=true;setTimeout(()=>{S.mano^=1;deal();push()},3000)}}
+
+function act(p,a){
+ if(a.a=='again'){if(S.over)newGame();return}
+ if(S.over||S.wait)return;const P=S.pend;
+ if(P){if(P.by==p)return;const o=P.by;
+  if(P.t=='truco'){
+   if(a.a=='quiero'){S.truco=P.lvl;S.trucoBy=o;S.pend=null;S.turn=P.back;say(p,'Quiero')}
+   else if(a.a=='no'){say(p,'No quiero');S.pend=null;endHand(o,S.truco+1,'(no quiso)')}
+   else if(a.a=='truco'&&P.lvl<3){S.truco=P.lvl;S.trucoBy=o;say(p,LB[P.lvl]+'!');S.pend={t:'truco',by:p,lvl:P.lvl+1,back:P.back}}
+   else return}
+  else{const c=P.calls,l=c[c.length-1];
+   if(a.a=='quiero'){const e=S.orig.map(ev),w=e[0]>e[1]?0:e[1]>e[0]?1:S.mano,t=c.reduce((x,y)=>x+EP(y),0);
+    say(p,'Quiero');say(-1,'Envido',e);S.envidoOpen=false;S.pend=null;S.turn=P.back;award(w,t,'(envido)')}
+   else if(a.a=='no'){const n=c.length>1?c.slice(0,-1).reduce((x,y)=>x+EP(y),0):1;say(p,'No quiero');S.envidoOpen=false;S.pend=null;S.turn=P.back;award(o,n,'(envido)')}
+   else if((a.a=='real'&&l=='envido')||(a.a=='falta'&&l!='falta')){say(p,EN[a.a]+'!');S.pend={t:'envido',by:p,calls:[...c,a.a],back:P.back}}
+   else return}
+ }else{
+  if(S.turn!=p)return;
+  if(a.a=='play'){const c=S.hands[p][a.i];if(!c)return;S.hands[p].splice(a.i,1);
+   let r=S.table[S.table.length-1];if(!r||(r[0]&&r[1])){r=[null,null];S.table.push(r)}
+   r[p]=c;
+   if(!r[1-p])S.turn=1-p;
+   else{const x=pw(r[0]),y=pw(r[1]),w=x>y?0:y>x?1:-1;S.rw.push(w);const h=hw(S.rw,S.mano);
+    if(h>=0)endHand(h,S.truco+1,'(mano ganada)');else S.turn=w>=0?w:S.mano}}
+  else if(a.a=='truco'){if(S.truco<3&&S.trucoBy!=p){S.pend={t:'truco',by:p,lvl:S.truco+1,back:S.turn};say(p,LB[S.truco]+'!')}else return}
+  else if(EN[a.a]){if(S.envidoOpen&&S.truco==0&&(!S.table[0]||S.table[0][p]==null)){S.pend={t:'envido',by:p,calls:[a.a],back:p};say(p,EN[a.a]+'!')}else return}
+  else if(a.a=='mazo'){say(p,'Se va al mazo');endHand(1-p,S.truco+1,'(mazo)')}
+  else return}
+ push()}
+
+function view(p){const P=S.pend,f={};
+ if(!S.over&&!S.wait){
+  if(P){if(P.by!=p){f.resp=1;const l=P.t=='envido'?P.calls[P.calls.length-1]:'';
+   f.raise=P.t=='truco'?(P.lvl<3?[{k:'truco',l:LB[P.lvl]}]:[]):l=='envido'?[{k:'real',l:EN.real},{k:'falta',l:EN.falta}]:l=='real'?[{k:'falta',l:EN.falta}]:[]}}
+  else if(S.turn==p){f.play=1;f.mazo=1;if(S.truco<3&&S.trucoBy!=p)f.truco=LB[S.truco];
+   if(S.envidoOpen&&S.truco==0&&(!S.table[0]||S.table[0][p]==null))f.env=1}}
+ return{me:p,sc:[S.scores[p],S.scores[1-p]],mano:S.mano==p,hand:S.hands[p],opp:S.hands[1-p].length,table:S.table,log:S.log,over:S.over,win:S.win,f,
+  pend:P?{mine:P.by==p,txt:P.t=='truco'?LB[P.lvl-1]:P.calls.map(c=>EN[c]).join(' + ')}:null,turn:S.turn==p,wait:S.wait,val:S.truco+1}}
+function push(){render(view(0));if(conn&&conn.open)conn.send(view(1))}
+
+/* ---------- interfaz ---------- */
+const card=c=>c?`<div class="c ${c.s}"><b>${c.n}</b><span>${SU[c.s]}</span></div>`:'<div class="c e"></div>';
+function render(v){const me=v.me;let rows='';
+ for(let i=0;i<3;i++){const r=v.table[i]||[null,null];rows+=`<div class="row">${card(r[me])}${card(r[1-me])}</div>`}
+ const hand=v.hand.map((c,i)=>`<div class="c ${c.s} ${v.f.play?'ok':''}" onclick="play(${i})"><b>${c.n}</b><span>${SU[c.s]}</span></div>`).join('');
+ const log=v.log.map(l=>`${l.w<0?'':(l.w==me?'Vos':'Rival')+': '}${l.t}${l.e?` (vos ${l.e[me]}, rival ${l.e[1-me]})`:''}`).join('<br>');
+ let b='';
+ if(v.f.resp){b=`<button class="y" onclick="go('quiero')">Quiero</button><button class="n" onclick="go('no')">No quiero</button>`+v.f.raise.map(r=>`<button onclick="go('${r.k}')">${r.l}</button>`).join('')}
+ else{if(v.f.truco)b+=`<button onclick="go('truco')">${v.f.truco}</button>`;
+  if(v.f.env)b+=['envido','real','falta'].map(k=>`<button onclick="go('${k}')">${EN[k]}</button>`).join('');
+  if(v.f.mazo)b+=`<button class="n" onclick="go('mazo')">Al mazo</button>`}
+ let st=v.over?(v.win==me?'¡Ganaste la partida!':'Perdiste la partida'):v.wait?'Repartiendo la próxima mano…':v.pend?(v.pend.mine?`Cantaste ${v.pend.txt}. Esperando respuesta…`:`El rival canta ${v.pend.txt}`):v.turn?'Tu turno':'Juega el rival';
+ if(v.over)b=`<button class="y" onclick="go('again')">Revancha</button>`;
+ app.innerHTML=`<div class="top"><span>Vos <b>${v.sc[0]}</b> · Rival <b>${v.sc[1]}</b></span><small>a 30 · vale ${v.val} · ${v.mano?'sos mano':'rival es mano'}</small></div>
+ <div class="opp">${'<div class="c back"></div>'.repeat(v.opp)}</div>
+ <div class="mesa">${rows}</div>
+ <div class="log">${log}</div><div class="st">${st}</div><div class="btns">${b}</div><div class="hand">${hand}</div>`}
+
+function go(k,i){role=='host'?act(0,{a:k,i}):conn&&conn.send({a:k,i})}
+const play=i=>go('play',i);
+
+/* ---------- conexión ---------- */
+function lobby(msg){app.innerHTML=`<div class="box"><h1>Truco</h1><button class="y" onclick="host()">Crear partida</button><div>o unite a la de tu rival</div><input id="cd" placeholder="código" maxlength="4" autocapitalize="none" autocomplete="off"><button onclick="join()">Unirme</button><div id="st">${msg||''}</div></div>`}
+const st=t=>{const e=document.getElementById('st');if(e)e.innerHTML=t};
+function host(){role='host';code=Array.from({length:4},()=>'abcdefghjkmnpqrstuvwxyz23456789'[Math.random()*31|0]).join('');
+ peer=new Peer('trucoar-'+code);
+ peer.on('open',()=>st(`Tu código: <b style="font-size:2rem">${code}</b><br>Pasáselo a tu rival y esperá.`));
+ peer.on('connection',c=>{conn=c;c.on('open',()=>S?push():newGame());c.on('data',d=>act(1,d))});
+ peer.on('error',e=>e.type=='unavailable-id'?host():st('Error: '+e.type))}
+function join(){role='guest';const c=document.getElementById('cd').value.trim().toLowerCase();if(c.length!=4)return st('El código tiene 4 letras o números');
+ st('Conectando…');peer=new Peer();
+ peer.on('open',()=>{conn=peer.connect('trucoar-'+c,{reliable:true});
+  conn.on('data',render);conn.on('close',()=>lobby('Se perdió la conexión. Volvé a entrar con el mismo código.'))});
+ peer.on('error',e=>st(e.type=='peer-unavailable'?'No existe esa partida. Revisá el código.':'Error: '+e.type))}
+lobby();
+</script></body></html>
